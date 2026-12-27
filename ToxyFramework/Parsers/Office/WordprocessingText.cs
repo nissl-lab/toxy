@@ -48,10 +48,23 @@ namespace Toxy.Parsers
 
 		private static IEnumerable<Paragraph> GetParagraphs(OpenXmlElement container)
 		{
-			return GetBlocks(container).OfType<Paragraph>();
+			foreach (OpenXmlElement block in GetBlocks(container))
+			{
+				if (block is Paragraph paragraph)
+				{
+					yield return paragraph;
+				}
+				else if (block is Table table)
+				{
+					foreach (Paragraph nestedParagraph in GetCellParagraphs(table))
+					{
+						yield return nestedParagraph;
+					}
+				}
+			}
 		}
 
-		/// <summary>The paragraphs directly contained in the cells of <paramref name="table"/>.</summary>
+		/// <summary>The paragraphs contained in the cells of <paramref name="table"/>, including nested tables.</summary>
 		public static IEnumerable<Paragraph> GetCellParagraphs(Table table)
 		{
 			return GetRows(table).SelectMany(GetCells).SelectMany(GetParagraphs);
@@ -156,7 +169,7 @@ namespace Toxy.Parsers
 		public static string GetText(Table table)
 		{
 			return string.Join("\n", GetRows(table).Select(row => string.Join("\t",
-				GetCells(row).Select(cell => string.Join("\n", GetParagraphs(cell).Select(GetText))))));
+				GetCells(row).Select(GetBlocksText))));
 		}
 
 		/// <summary>The text of a header, footer or other container of block elements, one line per block.</summary>

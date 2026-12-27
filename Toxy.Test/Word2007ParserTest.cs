@@ -1,6 +1,11 @@
 ﻿using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using System;
+using System.IO;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Wordprocessing;
+using Toxy.Parsers;
 
 namespace Toxy.Test
 {
@@ -70,6 +75,57 @@ namespace Toxy.Test
             StringAssert.Contains("Sdt row 2,1\tSdt row 2,2", text);
             StringAssert.Contains("Custom row 3,1", text);
         }
+
+        [Test]
+        public void TestParseNestedTable()
+        {
+            byte[] documentBytes = CreateNestedTableDocument();
+
+            using (MemoryStream textStream = new MemoryStream(documentBytes))
+            {
+                string text = new Word2007TextParser(new ParserContext(textStream)).Parse();
+                StringAssert.Contains("outer before\nnested 1,1\tnested 1,2\nnested 2,1\tnested 2,2\nouter after\touter sibling\nsecond row",
+                    text);
+            }
+
+            using (MemoryStream documentStream = new MemoryStream(documentBytes))
+            {
+                ToxyDocument document = new Word2007DocumentParser(new ParserContext(documentStream)).Parse();
+                string[] expected = { "outer before", "nested 1,1", "nested 1,2", "nested 2,1", "nested 2,2",
+                    "outer after", "outer sibling", "second row" };
+                ClassicAssert.AreEqual(expected, document.Paragraphs.ConvertAll(paragraph => paragraph.Text).ToArray());
+            }
+        }
+
+        private static byte[] CreateNestedTableDocument()
+        {
+            using (MemoryStream stream = new MemoryStream())
+            {
+                using (WordprocessingDocument wordDocument =
+                    WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+                {
+                    MainDocumentPart mainPart = wordDocument.AddMainDocumentPart();
+                    mainPart.Document = new Document(new Body(
+                        new Table(
+                            new TableRow(
+                                new TableCell(
+                                    new Paragraph(new Run(new Text("outer before"))),
+                                    new Table(
+                                        new TableRow(
+                                            new TableCell(new Paragraph(new Run(new Text("nested 1,1")))),
+                                            new TableCell(new Paragraph(new Run(new Text("nested 1,2"))))),
+                                        new TableRow(
+                                            new TableCell(new Paragraph(new Run(new Text("nested 2,1")))),
+                                            new TableCell(new Paragraph(new Run(new Text("nested 2,2")))))),
+                                    new Paragraph(new Run(new Text("outer after")))),
+                                new TableCell(new Paragraph(new Run(new Text("outer sibling"))))),
+                            new TableRow(new TableCell(new Paragraph(new Run(new Text("second row"))))))));
+                    mainPart.Document.Save();
+                }
+                return stream.ToArray();
+            }
+        }
+
         [Test]
         public void TestStreamForWordTextParser()
         {
