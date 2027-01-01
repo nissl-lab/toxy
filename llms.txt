@@ -11,6 +11,10 @@ Toxy supports multiple parsing modes for Office documents, PDF, CSV, HTML, XML, 
 - [Toxy.TypeProvider NuGet package](https://www.nuget.org/packages/Toxy.TypeProvider): Strongly typed document metadata for F#.
 - [License](https://github.com/nissl-lab/toxy/blob/master/LICENSE): Apache 2.0 license.
 
+## Full reference
+
+- [llms-full.txt](https://github.com/nissl-lab/toxy/blob/master/llms-full.txt): Consolidated source-verified API reference, format dispatch, examples, and development guidance.
+
 ## API and implementation
 
 - [ParserContext](https://github.com/nissl-lab/toxy/blob/master/ToxyFramework/ParserContext.cs): File-path and stream inputs, encoding, and parser properties.
