@@ -1,135 +1,122 @@
-﻿using NPOI;
-using NPOI.OpenXml4Net.OPC;
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Packaging;
+using System.Linq;
+using System.Xml.Linq;
 
 namespace Toxy.Parsers
 {
-    public class OOXMLMetadataParser : IMetadataParser
-    {
-        public OOXMLMetadataParser(ParserContext context)
-        {
-            Context = context;
-        }
+	public class OOXMLMetadataParser : IMetadataParser
+	{
+		private const string ExtendedPropertiesRelationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
 
-        public ParserContext Context { get; set; }
+		public OOXMLMetadataParser(ParserContext context)
+		{
+			Context = context;
+		}
 
-        public ToxyMetadata Parse()
-        {
-            Utility.ValidateContext(Context);
+		public ParserContext Context { get; set; }
 
-            ToxyMetadata metadata = new ToxyMetadata();
-            OPCPackage pack = null;
-            try
-            {
-                if (Context.IsStreamContext)
-                {
-                    pack = OPCPackage.Open(Context.Stream, true);
-                }
-                else
-                { 
-                    pack = OPCPackage.Open(Context.Path, PackageAccess.READ);
-                }
-                POIXMLProperties props = new POIXMLProperties(pack);
-                if (props.CoreProperties != null)
-                {
-                    if (props.CoreProperties.Title != null)
-                    {
-                        metadata.Add("Title", props.CoreProperties.Title);
-                    }
-                    else if (props.CoreProperties.Identifier != null)
-                    {
-                        metadata.Add("Identifier", props.CoreProperties.Identifier);
-                    }
-                    else if (props.CoreProperties.Keywords != null)
-                    {
-                        metadata.Add("Keywords", props.CoreProperties.Keywords);
-                    }
-                    else if (props.CoreProperties.Revision != null)
-                    {
-                        metadata.Add("Revision", props.CoreProperties.Revision);
-                    }
-                    else if (props.CoreProperties.Subject != null)
-                    {
-                        metadata.Add("Subject", props.CoreProperties.Subject);
-                    }
-                    else if (props.CoreProperties.Modified != null)
-                    {
-                        metadata.Add("Modified", props.CoreProperties.Modified);
-                    }
-                    else if (props.CoreProperties.LastPrinted != null)
-                    {
-                        metadata.Add("LastPrinted", props.CoreProperties.LastPrinted);
-                    }
-                    else if (props.CoreProperties.Created != null)
-                    {
-                        metadata.Add("Created", props.CoreProperties.Created);
-                    }
-                    else if (props.CoreProperties.Creator != null)
-                    {
-                        metadata.Add("Creator", props.CoreProperties.Creator);
-                    }
-                    else if (props.CoreProperties.Description != null)
-                    {
-                        metadata.Add("Description", props.CoreProperties.Description);
-                    }
-                }
-                if (props.ExtendedProperties != null && props.ExtendedProperties.props != null)
-                {
-                    var extProps = props.ExtendedProperties.props.GetProperties();
-                    if (extProps.Application != null)
-                    {
-                        metadata.Add("Application", extProps.Application);
-                    }
-                    if (extProps.AppVersion != null)
-                    {
-                        metadata.Add("AppVersion", extProps.AppVersion);
-                    }
-                    if (extProps.Characters > 0)
-                    {
-                        metadata.Add("Characters", extProps.Characters);
-                    }
-                    if (extProps.CharactersWithSpaces > 0)
-                    {
-                        metadata.Add("CharactersWithSpaces", extProps.CharactersWithSpaces);
-                    }
-                    if (extProps.Company != null)
-                    {
-                        metadata.Add("Company", extProps.Company);
-                    }
-                    if (extProps.Lines > 0)
-                    {
-                        metadata.Add("Lines", extProps.Lines);
-                    }
-                    if (extProps.Manager != null)
-                    {
-                        metadata.Add("Manager", extProps.Manager);
-                    }
-                    if (extProps.Notes > 0)
-                    {
-                        metadata.Add("Notes", extProps.Notes);
-                    }
-                    if (extProps.Pages > 0)
-                    {
-                        metadata.Add("Pages", extProps.Pages);
-                    }
-                    if (extProps.Paragraphs > 0)
-                    {
-                        metadata.Add("Paragraphs", extProps.Paragraphs);
-                    }
-                    if (extProps.Words > 0)
-                    {
-                        metadata.Add("Words", extProps.Words);
-                    }
-                    if (extProps.TotalTime > 0)
-                    {
-                        metadata.Add("TotalTime", extProps.TotalTime);
-                    }
-                }
-            }
-            finally
-            {
-                pack?.Close();
-            }
-            return metadata;
-        }
-    }
+		public ToxyMetadata Parse()
+		{
+			Utility.ValidateContext(Context);
+
+			ToxyMetadata metadata = new ToxyMetadata();
+			Package pack = null;
+			try
+			{
+				if (Context.IsStreamContext)
+				{
+					pack = Package.Open(Context.Stream, FileMode.Open, FileAccess.Read);
+				}
+				else
+				{
+					pack = Package.Open(Context.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+				}
+
+				AddCoreProperty(metadata, pack.PackageProperties);
+				AddExtendedProperties(metadata, ReadExtendedProperties(pack));
+			}
+			finally
+			{
+				pack?.Close();
+			}
+			return metadata;
+		}
+
+		/// <summary>
+		/// Adds the first core property which is set. Only one of them is reported, this is the behavior this parser always had.
+		/// </summary>
+		private static void AddCoreProperty(ToxyMetadata metadata, PackageProperties props)
+		{
+			bool Add(string name, object value)
+			{
+				if (value == null)
+				{
+					return false;
+				}
+				metadata.Add(name, value);
+				return true;
+			}
+
+			_ = Add("Title", props.Title) || Add("Identifier", props.Identifier) || Add("Keywords", props.Keywords)
+				|| Add("Revision", props.Revision) || Add("Subject", props.Subject) || Add("Modified", props.Modified)
+				|| Add("LastPrinted", props.LastPrinted) || Add("Created", props.Created) || Add("Creator", props.Creator)
+				|| Add("Description", props.Description);
+		}
+
+		private static void AddExtendedProperties(ToxyMetadata metadata, IReadOnlyDictionary<string, string> props)
+		{
+			foreach (string name in new[] { "Application", "AppVersion", "Company", "Manager" })
+			{
+				if (props.TryGetValue(name, out string text))
+				{
+					metadata.Add(name, text);
+				}
+			}
+
+			// counters are only reported if they are greater than zero
+			foreach (string name in new[] { "Characters", "CharactersWithSpaces", "Lines", "Notes", "Pages", "Paragraphs", "Words", "TotalTime" })
+			{
+if (props.TryGetValue(name, out string text)
+					&& int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)
+					&& number > 0)
+				{
+					metadata.Add(name, number);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Reads the text of the extended (application) properties, i.e. the part /docProps/app.xml, by their local name.
+		/// </summary>
+		private static IReadOnlyDictionary<string, string> ReadExtendedProperties(Package package)
+		{
+			var properties = new Dictionary<string, string>();
+			PackageRelationship relationship = package.GetRelationshipsByType(ExtendedPropertiesRelationship)
+				.Concat(package.GetRelationshipsByType("http://purl.oclc.org/ooxml/officeDocument/relationships/extended-properties"))
+				.FirstOrDefault();
+			if (relationship == null)
+			{
+				return properties;
+			}
+
+			Uri partUri = PackUriHelper.ResolvePartUri(new Uri("/", UriKind.Relative), relationship.TargetUri);
+			if (!package.PartExists(partUri))
+			{
+				return properties;
+			}
+
+			using (var stream = package.GetPart(partUri).GetStream())
+			{
+				foreach (XElement element in XDocument.Load(stream).Root.Elements())
+				{
+					properties[element.Name.LocalName] = element.Value;
+				}
+			}
+			return properties;
+		}
+	}
 }
